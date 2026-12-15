@@ -7,6 +7,7 @@ endif()
 idf_component_register(
 	SRCS
 		"main.c"
+		"global_event_handler.c"
 	PRIV_REQUIRES
 		esp_lcd
 		fatfs
@@ -14,6 +15,7 @@ idf_component_register(
 		bt
 		badge-bsp
 		tanmatsu-wifi
+		tanmatsu-settings
 		python
 		${extra_requires}
 	INCLUDE_DIRS

@@ -11,6 +11,7 @@
 #include "esp_lcd_types.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
+#include "global_event_handler.h"
 #include "hal/lcd_types.h"
 #include "mp_pax.h"
 #include "mp_repl.h"
@@ -287,6 +288,12 @@ void app_main(void) {
     res = esp_vfs_fat_spiflash_mount_rw_wl("/int", "locfd", &fat_mount_config, &wl_handle);
     if (res != ESP_OK) {
         ESP_LOGE(TAG, "Failed to mount FAT filesystem: %s", esp_err_to_name(res));
+    }
+
+    // Handle system events (SD card, audio jack, volume keys) in the background
+    res = global_event_handler_initialize();
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize global event handler: %s", esp_err_to_name(res));
     }
 
     // Start WiFi stack (if your app does not require WiFi or BLE you can remove this section)
