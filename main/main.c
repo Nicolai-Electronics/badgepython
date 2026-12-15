@@ -1,0 +1,335 @@
+#include <stdio.h>
+#include "appfs.h"
+#include "bsp/device.h"
+#include "bsp/display.h"
+#include "bsp/input.h"
+#include "bsp/led.h"
+#include "bsp/power.h"
+#include "custom_certificates.h"
+#include "driver/gpio.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_types.h"
+#include "esp_log.h"
+#include "esp_vfs_fat.h"
+#include "hal/lcd_types.h"
+#include "mp_pax.h"
+#include "mp_repl.h"
+#include "nvs_flash.h"
+#include "pax_fonts.h"
+#include "pax_gfx.h"
+#include "pax_text.h"
+#include "pax_types.h"
+#include "portmacro.h"
+#include "wifi_connection.h"
+#include "wifi_remote.h"
+
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "esp_hosted.h"
+#endif
+
+#if CONFIG_BT_NIMBLE_ENABLED
+#include "host/ble_hs.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#endif
+
+// Constants
+static char const TAG[] = "main";
+
+#if defined(CONFIG_BSP_TARGET_KAMI)
+#define BLACK 0
+#define WHITE 1
+#define RED   2
+#else
+#define BLACK 0xFF000000
+#define WHITE 0xFFFFFFFF
+#define RED   0xFFFF0000
+#endif
+
+// Global variables
+static size_t                     display_h_res        = 0;
+static size_t                     display_v_res        = 0;
+static bsp_display_color_format_t display_color_format = 0;
+static bsp_display_endianness_t   display_data_endian  = 0;
+static pax_buf_t                  fb                   = {0};
+static wl_handle_t                wl_handle            = WL_INVALID_HANDLE;
+
+#if defined(CONFIG_BSP_TARGET_KAMI)
+// Temporary addition for supporting epaper devices (irrelevant for Tanmatsu)
+static pax_col_t palette[] = {0xffffffff, 0xff000000, 0xffff0000};  // white, black, red
+#endif
+
+static void blit(void) {
+    esp_err_t res = bsp_display_blit(0, 0, display_h_res, display_v_res, pax_buf_get_pixels(&fb));
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to blit to display: %d", res);
+    }
+}
+
+static void display_message(const char* message) {
+    if (pax_buf_get_width(&fb) > 0) {
+        pax_background(&fb, BLACK);
+        pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, 0, 0, message);
+        blit();
+    } else {
+        ESP_LOGI(TAG, "Message: %s", message);
+    }
+}
+
+#if CONFIG_BT_NIMBLE_ENABLED
+// NimBLE host task: runs until nimble_port_stop() is called
+static void ble_host_task(void* param) {
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+static void ble_on_reset(int reason) {
+    ESP_LOGW(TAG, "BLE host reset, reason: %d", reason);
+}
+
+static void ble_on_sync(void) {
+    ESP_LOGI(TAG, "BLE host synced with controller");
+    // Add your GAP/GATT service setup and start advertising here
+}
+
+// Starts the NimBLE host. On targets where BT is provided by a co-processor (connected over
+// esp-hosted) the companion chip's BT controller must be brought up before the NimBLE host's
+// transport buffers exist, otherwise an incoming HCI event can crash the allocator.
+// If you don't need BT then disable the CONFIG_BT_NIMBLE_ENABLED configuration option in the
+// sdkconfig file too to prevent incoming HCI events from crashing the application.
+
+static esp_err_t ble_init(void) {
+#if CONFIG_IDF_TARGET_ESP32P4
+    if (esp_hosted_bt_controller_init() != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to initialize hosted BT controller");
+    }
+    if (esp_hosted_bt_controller_enable() != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to enable hosted BT controller");
+    }
+#endif
+
+    esp_err_t res = nimble_port_init();
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize NimBLE host stack: %d", res);
+        return res;
+    }
+
+    ble_hs_cfg.reset_cb = ble_on_reset;
+    ble_hs_cfg.sync_cb  = ble_on_sync;
+
+    nimble_port_freertos_init(ble_host_task);
+    return ESP_OK;
+}
+#endif
+
+// Demonstrates starting a Python app instead of the REPL. Not called yet:
+// how the AppFS argument maps to the paths and module below is still to be
+// decided. The example paths assume an app installed as
+//
+//   /int/apps/example_app/__init__.py   <- runs when the module is imported
+//   /int/apps/example_app/lib/...       <- extra modules the app imports
+//
+// "/int/apps" goes on sys.path so that "example_app" can be imported as a
+// package, which runs its __init__.py; the app's lib directory is added so
+// its modules can be imported by plain name. The REPL takes over when the
+// app returns (or raises), so the console stays usable for debugging.
+static void __attribute__((unused)) start_python_app_example(void) {
+    static char const* const paths[] = {
+        "/int/apps",
+        "/int/apps/example_app/lib",
+    };
+    if (!mp_repl_start_module(paths, sizeof(paths) / sizeof(paths[0]), "example_app")) {
+        ESP_LOGE(TAG, "Failed to start the Python app, starting the REPL instead");
+        mp_repl_start();
+    }
+}
+
+void app_main(void) {
+    // Start the GPIO interrupt service
+    gpio_install_isr_service(0);
+
+    // Initialize the Non Volatile Storage partition
+    esp_err_t res = nvs_flash_init();
+    if (res == ESP_ERR_NVS_NO_FREE_PAGES || res == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        res = nvs_flash_erase();
+        if (res != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to erase NVS flash: %d", res);
+            return;
+        }
+        res = nvs_flash_init();
+    }
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize NVS flash: %d", res);
+        return;
+    }
+
+    // Initialize the Board Support Package
+    const bsp_configuration_t bsp_configuration = {
+        .display =
+            {
+                .requested_color_format = BSP_DISPLAY_COLOR_FORMAT_24_888RGB,
+                .num_fbs                = 1,
+            },
+    };
+    res = bsp_device_initialize(&bsp_configuration);
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize BSP: %d", res);
+        return;
+    }
+
+    // Get display parameters and rotation
+    res = bsp_display_get_parameters(&display_h_res, &display_v_res, &display_color_format, &display_data_endian);
+    if (res != ESP_ERR_NOT_SUPPORTED) {
+        if (res != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to get display parameters: %d", res);
+            return;
+        }
+
+        // Convert ESP-IDF color format into PAX buffer type
+        pax_buf_type_t format = PAX_BUF_24_888RGB;
+        switch (display_color_format) {
+            case BSP_DISPLAY_COLOR_FORMAT_1_PAL:
+                format = PAX_BUF_1_PAL;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_2_PAL:
+                format = PAX_BUF_2_PAL;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_4_PAL:
+                format = PAX_BUF_4_PAL;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_8_PAL:
+                format = PAX_BUF_8_PAL;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_16_PAL:
+                format = PAX_BUF_16_PAL;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_1_GREY:
+                format = PAX_BUF_1_GREY;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_2_GREY:
+                format = PAX_BUF_2_GREY;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_4_GREY:
+                format = PAX_BUF_4_GREY;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_8_GREY:
+                format = PAX_BUF_8_GREY;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_8_332RGB:
+                format = PAX_BUF_8_332RGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_16_565RGB:
+                format = PAX_BUF_16_565RGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_4_1111ARGB:
+                format = PAX_BUF_4_1111ARGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_8_2222ARGB:
+                format = PAX_BUF_8_2222ARGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_16_4444ARGB:
+                format = PAX_BUF_16_4444ARGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_24_888RGB:
+                format = PAX_BUF_24_888RGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_32_8888ARGB:
+                format = PAX_BUF_32_8888ARGB;
+                break;
+            case BSP_DISPLAY_COLOR_FORMAT_18_666RGB:
+            default:
+                ESP_LOGW(TAG, "BSP requests color format not supported by PAX (%u)", format);
+                break;
+        }
+
+        // Convert BSP display rotation format into PAX orientation type
+        bsp_display_rotation_t display_rotation = bsp_display_get_default_rotation();
+        pax_orientation_t      orientation      = PAX_O_UPRIGHT;
+        switch (display_rotation) {
+            case BSP_DISPLAY_ROTATION_90:
+                orientation = PAX_O_ROT_CCW;
+                break;
+            case BSP_DISPLAY_ROTATION_180:
+                orientation = PAX_O_ROT_HALF;
+                break;
+            case BSP_DISPLAY_ROTATION_270:
+                orientation = PAX_O_ROT_CW;
+                break;
+            case BSP_DISPLAY_ROTATION_0:
+            default:
+                orientation = PAX_O_UPRIGHT;
+                break;
+        }
+
+        // Initialize graphics stack
+        printf("Initializing framebuffer with w=%d h=%d format=%d endian=%d orientation=%d\n", display_h_res,
+               display_v_res, format, display_data_endian, orientation);
+        pax_buf_init(&fb, NULL, display_h_res, display_v_res, format);
+        pax_buf_reversed(&fb, display_data_endian == BSP_DISPLAY_ENDIAN_BIG);
+#if defined(CONFIG_BSP_TARGET_KAMI)
+        // Temporary addition for supporting Kami
+        fb.palette      = palette;
+        fb.palette_size = sizeof(palette) / sizeof(pax_col_t);
+#endif
+        pax_buf_set_orientation(&fb, orientation);
+    } else {
+        ESP_LOGI(TAG, "This board has no display support");
+    }
+
+    esp_vfs_fat_mount_config_t fat_mount_config = {
+        .format_if_mount_failed   = false,
+        .max_files                = 10,
+        .allocation_unit_size     = CONFIG_WL_SECTOR_SIZE,
+        .disk_status_check_enable = false,
+        .use_one_fat              = false,
+    };
+
+    res = esp_vfs_fat_spiflash_mount_rw_wl("/int", "locfd", &fat_mount_config, &wl_handle);
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to mount FAT filesystem: %s", esp_err_to_name(res));
+    }
+
+    // Start WiFi stack (if your app does not require WiFi or BLE you can remove this section)
+    pax_background(&fb, BLACK);
+    pax_draw_text(&fb, WHITE, pax_font_sky_mono, 16, 0, 0, "Connecting to radio...");
+    blit();
+
+    if (wifi_remote_initialize() == ESP_OK) {
+        display_message("Starting WiFi stack...");
+        wifi_connection_init_stack();  // Start the Espressif WiFi stack
+    } else {
+        bsp_power_set_radio_state(BSP_POWER_RADIO_STATE_OFF);
+        ESP_LOGE(TAG, "WiFi radio not responding, WiFi not available");
+        display_message("WiFi radio unavailable");
+    }
+
+#if CONFIG_BT_NIMBLE_ENABLED
+    // Only bring up BLE once the radio (or the esp-hosted co-processor link, on targets where BT
+    // and WiFi share that link) is confirmed to be up. If your app does not require BLE you can
+    // remove this section (and disable Bluetooth/NimBLE in menuconfig).
+    if (wifi_remote_get_initialized()) {
+        display_message("Starting BLE stack...");
+        if (ble_init() != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to start BLE stack");
+            display_message("Failed to start BLE stack");
+        }
+    }
+#endif
+
+    display_message("Starting Python...");
+
+    const char*    argument = NULL;
+    appfs_handle_t appfs_fd = appfsBootselGet(NULL, &argument);
+
+    if (appfs_fd != APPFS_INVALID_FD && argument != NULL) {
+        ESP_LOGW(TAG, "Started as app with argument: \"%s\"", argument);
+    }
+
+    ESP_LOGI(TAG, "Starting MicroPython REPL");
+    // Python's pax module draws on fb when no other buffer is given
+    mp_pax_set_default_buffer(&fb);
+    // To run a Python app instead of the REPL, call something like
+    // start_python_app_example() here instead (for example when started from
+    // AppFS with an argument).
+    mp_repl_start();
+}

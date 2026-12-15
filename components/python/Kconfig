@@ -1,0 +1,72 @@
+menu "MicroPython"
+
+    config MICROPYTHON_GC_HEAP_IN_PSRAM
+        bool "Put the GC heap in PSRAM"
+        depends on SPIRAM
+        default y
+        help
+            Allocates the heap of the MicroPython garbage collector from
+            PSRAM at startup, so it can be much larger than internal RAM
+            allows (like the upstream esp32 port does). If the allocation
+            fails, a 64 KiB heap in internal RAM is used instead.
+
+    config MICROPYTHON_GC_HEAP_SIZE
+        int "GC heap size (bytes)"
+        default 1048576 if MICROPYTHON_GC_HEAP_IN_PSRAM
+        default 65536
+        help
+            Size, in bytes, of the heap used by the MicroPython garbage
+            collector: all Python objects live in it. Allocated from PSRAM
+            at startup if MICROPYTHON_GC_HEAP_IN_PSRAM is set, otherwise
+            statically reserved in internal RAM.
+
+    config MICROPYTHON_TASK_STACK_SIZE
+        int "REPL task stack size (bytes)"
+        default 16384
+        help
+            Stack size of the FreeRTOS task that runs the MicroPython REPL.
+
+            The REPL task runs the parser, compiler and VM, all of which
+            recurse on the C stack (nested expressions, calls, imports), plus
+            readline/pyexec. 16 KiB matches the upstream esp32 port. Deep
+            recursion beyond this raises RuntimeError rather than crashing
+            (MICROPY_STACK_CHECK).
+
+    config MICROPYTHON_TASK_PRIORITY
+        int "REPL task priority"
+        default 1
+        help
+            FreeRTOS priority of the MicroPython REPL task.
+
+            Kept low (same as ESP-IDF's default main task priority) on
+            purpose: FreeRTOS already round-robins same-priority ready tasks
+            and always preempts for higher-priority ones, so a low priority
+            here means MicroPython naturally shares the CPU with the rest of
+            the application without any extra cooperation. This does not,
+            by itself, protect strictly lower-priority tasks (such as the
+            idle task, priority 0) from being starved by a tight MicroPython
+            loop that never blocks - that is handled separately by a
+            periodic vTaskDelay() in the VM's bytecode-loop hook.
+
+    config MICROPYTHON_DISPLAY_CONSOLE
+        bool "Show the REPL on the display (keyboard input)"
+        depends on BSP_TARGET_TANMATSU || BSP_TARGET_HACKADAY2025 || BSP_TARGET_WHY2025 || BSP_TARGET_MCH2022 || BSP_TARGET_ESP32_P4_FUNCTION_EV_BOARD
+        default y
+        help
+            Shows the MicroPython REPL on the display, and lets the
+            keyboard type into it, in addition to the serial console.
+
+            Keyboard input goes to the REPL only while it waits for input
+            (at the prompt, or in input()); while Python code runs, keys go
+            to Python (bsp.input_add_listener()/bsp.input_get_event()),
+            except Ctrl-C, which interrupts the running code. The console
+            draws into its own buffer; once Python sends an image to the
+            display with bsp.display_blit(), the console stops drawing until
+            the user types at the prompt again, or a soft reset.
+
+            Available on Tanmatsu, Hackaday 2025 and WHY2025 (with
+            keyboard input), and on MCH2022 and the ESP32-P4 Function EV
+            Board (output only: on boards without a keyboard, all input
+            events go to Python). Not on e-paper displays (Kami).
+
+endmenu
