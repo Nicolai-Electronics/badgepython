@@ -154,3 +154,155 @@ try:
 except OSError as e:
     print("slot 0:", e)
 ```
+
+## The radio co-processor
+
+On boards whose radio is a separate chip reached through esp-hosted (the
+ESP32-C6 on Tanmatsu), the radio firmware also offers a system service
+(information, configuration and the radio's own NVS storage) and an
+infrared transmitter. On other boards these functions raise
+`OSError: radio error 262 (ESP_ERR_NOT_SUPPORTED)`. Each call waits up to 2
+seconds for the radio's answer and raises `ESP_ERR_TIMEOUT` if there is
+none; when the radio rejects a request, they raise `ESP_FAIL`.
+
+### `radio.system_get_information()`
+
+Returns a dict with information about the radio firmware: `firmware_name`,
+`firmware_version`, `firmware_build_date`, `firmware_build_time`,
+`firmware_idf_version` (all str), `firmware_sha256` (bytes),
+`board_revision` (int) and `country_code` (a 2-letter str, or `""` if it
+isn't set).
+
+```python
+import radio
+
+info = radio.system_get_information()
+print(info["firmware_name"], info["firmware_version"], "board revision", info["board_revision"])
+```
+
+### `radio.system_set_configuration(board_revision, country_code)`
+
+Sets the board revision (0–255) and the 2-letter country code that the
+radio firmware uses.
+
+The example changes the radio's stored configuration.
+
+<!-- not run in tests: changes the radio's configuration -->
+```python
+import radio
+
+info = radio.system_get_information()
+radio.system_set_configuration(info["board_revision"], "NL")
+```
+
+### `radio.system_nvs_list(namespace, key_filter="", type=SYSTEM_NVS_TYPE_ANY, offset=0)`
+
+Lists the keys stored in a namespace of the radio's NVS, as `(key, type)`
+tuples. `key_filter` and `type` limit the list. One call returns at most 25
+entries; pass `offset` to get the next ones.
+
+```python
+import radio
+
+for key, kind in radio.system_nvs_list("phy"):
+    print(key, kind)
+```
+
+### `radio.system_nvs_read(namespace, key, type)`
+
+Reads a value from the radio's NVS: an int for the integer types, a str for
+`SYSTEM_NVS_TYPE_STRING` and bytes for `SYSTEM_NVS_TYPE_BLOB`. `type` must
+be the value's actual type; the radio rejects `SYSTEM_NVS_TYPE_ANY` here.
+
+```python
+import radio
+
+mac = radio.system_nvs_read("phy", "cal_mac", radio.SYSTEM_NVS_TYPE_BLOB)
+print("calibration MAC:", ":".join("%02x" % b for b in mac))
+```
+
+### `radio.system_nvs_write(namespace, key, type, value)`
+
+Stores a value in the radio's NVS. `value` is an int for the integer types,
+a str for `SYSTEM_NVS_TYPE_STRING`, and bytes for `SYSTEM_NVS_TYPE_BLOB`.
+Namespaces and keys are at most 15 characters long.
+
+```python
+import radio
+
+radio.system_nvs_write("example", "count", radio.SYSTEM_NVS_TYPE_UINT32, 42)
+radio.system_nvs_write("example", "name", radio.SYSTEM_NVS_TYPE_STRING, "badge")
+print(radio.system_nvs_read("example", "count", radio.SYSTEM_NVS_TYPE_UINT32))
+print(radio.system_nvs_read("example", "name", radio.SYSTEM_NVS_TYPE_STRING))
+radio.system_nvs_delete("example", "count", radio.SYSTEM_NVS_TYPE_UINT32)
+radio.system_nvs_delete("example", "name", radio.SYSTEM_NVS_TYPE_STRING)
+```
+
+### `radio.system_nvs_delete(namespace, key, type)`
+
+Deletes a value from the radio's NVS. `type` must be the value's actual
+type.
+
+```python
+import radio
+
+radio.system_nvs_write("example", "temp", radio.SYSTEM_NVS_TYPE_BLOB, b"\x01\x02")
+radio.system_nvs_delete("example", "temp", radio.SYSTEM_NVS_TYPE_BLOB)
+print(radio.system_nvs_list("example"))   # []
+```
+
+### NVS value types
+
+`SYSTEM_NVS_TYPE_UINT8`, `SYSTEM_NVS_TYPE_INT8`, `SYSTEM_NVS_TYPE_UINT16`,
+`SYSTEM_NVS_TYPE_INT16`, `SYSTEM_NVS_TYPE_UINT32`, `SYSTEM_NVS_TYPE_INT32`,
+`SYSTEM_NVS_TYPE_UINT64`, `SYSTEM_NVS_TYPE_INT64`, `SYSTEM_NVS_TYPE_STRING`,
+`SYSTEM_NVS_TYPE_BLOB`, and `SYSTEM_NVS_TYPE_ANY` (only for
+`system_nvs_list()`).
+
+```python
+import radio
+
+print(radio.SYSTEM_NVS_TYPE_UINT8, radio.SYSTEM_NVS_TYPE_INT8, radio.SYSTEM_NVS_TYPE_UINT16,
+      radio.SYSTEM_NVS_TYPE_INT16, radio.SYSTEM_NVS_TYPE_UINT32, radio.SYSTEM_NVS_TYPE_INT32,
+      radio.SYSTEM_NVS_TYPE_UINT64, radio.SYSTEM_NVS_TYPE_INT64, radio.SYSTEM_NVS_TYPE_STRING,
+      radio.SYSTEM_NVS_TYPE_BLOB, radio.SYSTEM_NVS_TYPE_ANY)
+```
+
+### `radio.ir_get_supported()`
+
+Returns `True` if the radio firmware has the infrared service, `False` if it
+rejects the request. With radio firmware 3.4.0 this currently raises
+`OSError` with `ESP_ERR_INVALID_SIZE`: the radio's answer is larger than the
+client expects.
+
+```python
+import radio
+
+try:
+    print("IR supported:", radio.ir_get_supported())
+except OSError as e:
+    print("could not ask:", e)
+```
+
+### `radio.ir_set_config(frequency_hz, duty_cycle)`
+
+Sets the infrared carrier frequency in Hz and its duty cycle in percent
+(0–100). Most remote controls use 38000 Hz and about 33%.
+
+```python
+import radio
+
+radio.ir_set_config(38000, 33)
+```
+
+### `radio.ir_send_nec(address, command)`
+
+Sends a code with the NEC infrared protocol, used by many remote controls.
+`address` and `command` are 16-bit values.
+
+```python
+import radio
+
+radio.ir_set_config(38000, 33)
+radio.ir_send_nec(0x00FF, 0x0045)
+```

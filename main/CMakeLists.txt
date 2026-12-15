@@ -16,6 +16,7 @@ idf_component_register(
 		badge-bsp
 		tanmatsu-wifi
 		tanmatsu-settings
+		radio_protocol
 		python
 		${extra_requires}
 	INCLUDE_DIRS

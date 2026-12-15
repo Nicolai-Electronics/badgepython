@@ -334,6 +334,27 @@ Rules for all workstreams:
 - [x] README rewritten for BadgePython (MIT license; copyrights Nicolai
   Electronics and, for MicroPython, Damien P. George).
 
+- [x] Global event handler (`main/global_event_handler.c`, using
+  `nicolaielectronics/tanmatsu-settings` 1.2.0): SD card mount at `/sd`,
+  audio jack, volume keys. Its BSP hook consumes those events, so Python
+  doesn't see them.
+- [x] Radio co-processor clients moved to `components/radio_protocol` (so
+  that both `main` and `python` can use them; the IR client got
+  ESP_ERR_NOT_SUPPORTED stubs for targets without esp-hosted) and
+  initialised in `main.c`. Bindings in `radio` (`modules/modradio_protocol.c`):
+  `system_get_information`, `system_set_configuration`, `system_nvs_list`,
+  `system_nvs_read`, `system_nvs_write`, `system_nvs_delete`,
+  `ir_get_supported`, `ir_set_config`, `ir_send_nec`, and the
+  `SYSTEM_NVS_TYPE_*` constants. Tested on Tanmatsu (radio firmware
+  tanmatsu-radio v3.4.0): information, NVS round trips for ints, strings and
+  blobs, `ir_set_config`, `ir_send_nec`.
+  - The radio sizes NVS string/blob writes as the whole fixed value struct
+    plus the data length; it rejects `SYSTEM_NVS_TYPE_ANY` for read and
+    delete.
+  - `ir_protocol_client_get_supported()` fails with `ESP_ERR_INVALID_SIZE`:
+    its response buffer only fits a header, but the radio's answer is
+    longer (needs the protocol details to fix).
+
 ## Open items
 - Fix in wifi-manager itself: reset `m_retry_count` in
   `wifi_connection_connect()`, and fix `wifi_connection_await()`'s

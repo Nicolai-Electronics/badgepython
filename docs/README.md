@@ -16,6 +16,7 @@ is one document per module:
 | `errno` | [errno.md](errno.md) | Error numbers carried by `OSError`. |
 | `time` | [time.md](time.md) | Delays and millisecond/microsecond tick counters. |
 | `os` | [os.md](os.md) | Files, directories and system information. |
+| `nvs` | [nvs.md](nvs.md) | Storing settings in the device's flash (ESP-IDF NVS). |
 
 The firmware also has the usual MicroPython built-in modules `sys`, `gc`,
 `micropython`, `io`, `json` and `binascii`. They work as described in the

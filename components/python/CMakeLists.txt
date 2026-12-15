@@ -56,6 +56,7 @@ idf_component_register(
         esp_rom
         esp_hw_support
         fatfs
+        nvs_flash
         esp_driver_uart
         esp_driver_usb_serial_jtag
         vfs
@@ -65,6 +66,7 @@ idf_component_register(
         esp_netif
         lwip
         tanmatsu-wifi
+        radio_protocol
         wifi-manager
 )
 

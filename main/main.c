@@ -21,6 +21,8 @@
 #include "pax_text.h"
 #include "pax_types.h"
 #include "portmacro.h"
+#include "radio_ir_protocol_client.h"
+#include "radio_system_protocol_client.h"
 #include "wifi_connection.h"
 #include "wifi_remote.h"
 
@@ -322,6 +324,17 @@ void app_main(void) {
         }
     }
 #endif
+
+    // Clients for the radio co-processor's system and IR services (only on
+    // boards whose radio is reached through esp-hosted)
+    res = radio_system_protocol_init();
+    if (res != ESP_OK && res != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGE(TAG, "Failed to initialize radio system protocol client: %s", esp_err_to_name(res));
+    }
+    res = ir_protocol_client_init();
+    if (res != ESP_OK && res != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGE(TAG, "Failed to initialize radio IR protocol client: %s", esp_err_to_name(res));
+    }
 
     display_message("Starting Python...");
 

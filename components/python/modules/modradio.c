@@ -58,6 +58,9 @@
 #include "wifi_remote.h"
 #include "wifi_settings.h"
 
+#include "modradio.h"
+#include "radio_system_protocol_client.h"
+
 static const char *TAG = "modradio";
 
 // How long the Python-facing wait loops sleep between checks for
@@ -425,6 +428,28 @@ static const mp_rom_map_elem_t mp_module_radio_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_wifi_connection_await), MP_ROM_PTR(&mod_radio_wifi_connection_await_obj)},
     {MP_ROM_QSTR(MP_QSTR_wifi_connection_is_connected), MP_ROM_PTR(&mod_radio_wifi_connection_is_connected_obj)},
     {MP_ROM_QSTR(MP_QSTR_wifi_get_ip_info), MP_ROM_PTR(&mod_radio_wifi_get_ip_info_obj)},
+
+    // The radio co-processor's system and IR services (modradio_protocol.c)
+    {MP_ROM_QSTR(MP_QSTR_system_get_information), MP_ROM_PTR(&mod_radio_system_get_information_obj)},
+    {MP_ROM_QSTR(MP_QSTR_system_set_configuration), MP_ROM_PTR(&mod_radio_system_set_configuration_obj)},
+    {MP_ROM_QSTR(MP_QSTR_system_nvs_list), MP_ROM_PTR(&mod_radio_system_nvs_list_obj)},
+    {MP_ROM_QSTR(MP_QSTR_system_nvs_read), MP_ROM_PTR(&mod_radio_system_nvs_read_obj)},
+    {MP_ROM_QSTR(MP_QSTR_system_nvs_write), MP_ROM_PTR(&mod_radio_system_nvs_write_obj)},
+    {MP_ROM_QSTR(MP_QSTR_system_nvs_delete), MP_ROM_PTR(&mod_radio_system_nvs_delete_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ir_get_supported), MP_ROM_PTR(&mod_radio_ir_get_supported_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ir_set_config), MP_ROM_PTR(&mod_radio_ir_set_config_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ir_send_nec), MP_ROM_PTR(&mod_radio_ir_send_nec_obj)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_UINT8), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_UINT8)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_INT8), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_INT8)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_UINT16), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_UINT16)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_INT16), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_INT16)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_UINT32), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_UINT32)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_INT32), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_INT32)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_UINT64), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_UINT64)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_INT64), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_INT64)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_STRING), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_STRING)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_BLOB), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_BLOB)},
+    {MP_ROM_QSTR(MP_QSTR_SYSTEM_NVS_TYPE_ANY), MP_ROM_INT(RADIO_SYSTEM_PROTOCOL_NVS_VALUE_TYPE_ANY)},
 
     {MP_ROM_QSTR(MP_QSTR_WIFI_INFINITE_RETRIES), MP_ROM_INT(WIFI_INFINITE_RETRIES)},
     {MP_ROM_QSTR(MP_QSTR_WIFI_SETTINGS_MAX), MP_ROM_INT(WIFI_SETTINGS_MAX)},

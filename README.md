@@ -20,7 +20,10 @@ most boards, on the badge's own display.
   shapes, text, images and buffers.
 - Networking: `radio` (WiFi), `socket`, `select`, `tls`/`ssl`, and
   `requests` for HTTP and HTTPS.
-- `os` for files and directories on the internal flash (`/int`).
+- On Tanmatsu: the radio co-processor's services through `radio`
+  (firmware information, its NVS storage, and the infrared transmitter).
+- `os` for files and directories on the internal flash (`/int`) and the SD
+  card (`/sd`), and `nvs` for settings in ESP-IDF's non-volatile storage.
 - A MicroPython heap of up to 4 MB in PSRAM.
 
 The [`docs/`](docs/README.md) folder documents every module, with an example
@@ -161,7 +164,8 @@ print(r.status_code, len(r.text))
 | `components/python/modules/` | The Python modules: one `.c` file per module (or per part of `bsp`). Every `.c` file in it is built. |
 | `components/python/port/` | `mpconfigport.h`, the console (`mphal_console.c`), the on-screen REPL (`display_console.c`), timing (`mphal_esp.c`), files and paths (`port_stubs.c`, `port_path.c`). |
 | `components/python/repl/mp_repl.c` | The REPL task: heap, soft reset loop, banner. |
-| `main/main.c` | Hardware setup, then starts the REPL. |
+| `components/radio_protocol/` | Clients for the radio co-processor's system and IR services (esp-hosted custom data), used by `main.c` and the `radio` module. |
+| `main/main.c` | Hardware setup (including the global event handler for SD card, audio jack and volume keys), then starts the REPL. |
 | `docs/` | Module documentation. |
 
 ### Bluetooth
